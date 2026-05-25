@@ -1,0 +1,102 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+  <title>JARVIS</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #05050a; color: #e0e0ff; font-family: system-ui, sans-serif; overflow: hidden; height: 100vh; cursor: default; }
+    #video-bg { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; object-fit: cover; transform: scaleX(-1); }
+    #overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; background: radial-gradient(ellipse at center, transparent 30%, rgba(5,5,10,0.7) 100%); pointer-events: none; }
+    .h { position: fixed; top: 25px; left: 50%; transform: translateX(-50%); z-index: 1; text-align: center; pointer-events: none; }
+    .h h1 { font-size: 32px; font-weight: 900; background: linear-gradient(135deg,#00d4ff,#0066ff,#00d4ff); background-size: 200% 200%; -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: 12px; animation: shimmer 4s ease-in-out infinite; text-shadow: 0 0 60px rgba(0,136,255,0.3); }
+    @keyframes shimmer { 0%,100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+    .sub { font-size: 11px; letter-spacing: 4px; color: rgba(0,180,255,0.4); margin-top: 2px; font-weight: 300; -webkit-text-fill-color: rgba(0,180,255,0.4); }
+    .s { position: fixed; top: 75px; left: 50%; transform: translateX(-50%); z-index: 1; font-size: 11px; color: #00ff88; letter-spacing: 4px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+    .s.on { opacity: 1; }
+    .status { position: fixed; bottom: 50px; left: 50%; transform: translateX(-50%); z-index: 1; font-size: 11px; letter-spacing: 3px; pointer-events: none; transition: all 0.3s; text-align: center; }
+    .status .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #0088ff; margin-right: 8px; animation: pulse 1.5s ease-in-out infinite; vertical-align: middle; }
+    @keyframes pulse { 0%,100% { opacity: 0.4; } 50% { opacity: 1; } }
+    .status .label { color: rgba(100,120,180,0.6); vertical-align: middle; }
+    .status.heard .dot { background: #ffaa00; }
+    .status.listening .dot { background: #00ff88; animation: pulse 0.6s ease-in-out infinite; }
+    .status.speaking .dot { background: #00ccff; animation: speakPulse 0.3s ease-in-out infinite; }
+    @keyframes speakPulse { 0%,100% { transform: scale(1); opacity: 0.4; } 50% { transform: scale(1.4); opacity: 1; } }
+    .status.error .dot { background: #ff4444; }
+    #camera-error { position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%); z-index: 2; font-size: 12px; color: #ff6644; letter-spacing: 2px; text-align: center; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
+    #camera-error.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <video id="video-bg" autoplay muted playsinline></video>
+  <div id="overlay"></div>
+  <div id="camera-error"></div>
+  <div class="h"><h1>JARVIS</h1><div class="sub">INTELLIGENT SYSTEMS</div></div>
+  <div class="s" id="sp">&#9830; SPEAKING &#9830;</div>
+  <div class="status" id="status"><span class="dot"></span><span class="label" id="status-label">STANDBY</span></div>
+<script>
+(function(){
+const video=document.getElementById("video-bg"),cerr=document.getElementById("camera-error")
+if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
+navigator.mediaDevices.getUserMedia({video:{width:{ideal:1920},height:{ideal:1080},facingMode:"user"},audio:false})
+.then(stream=>{video.srcObject=stream;video.play()})
+.catch(e=>{cerr.textContent="Camera access denied or unavailable";cerr.classList.add("show")})
+}else{cerr.textContent="Camera not supported in this browser";cerr.classList.add("show")}
+
+// Stop words that will interrupt JARVIS immediately
+const stopWords=["stop","shut up","shutup","silence","quiet","enough","jarvis stop","stop talking","be quiet","that's enough","thats enough","cancel","never mind","nevermind","nvm"]
+function isStopCommand(t){const tl=t.toLowerCase();return stopWords.some(w=>tl===w||tl.startsWith(w+" ")||tl.endsWith(" "+w)||tl.includes(" "+w+" "))}
+
+const url="ws://"+location.hostname+":8765/ws"
+let ws=null,listening=false,recognition=null,restartTimer=null
+const sp=document.getElementById("sp"),st=document.getElementById("status"),sl=document.getElementById("status-label")
+let forceSilent=false // prevents re-triggering speak after stop
+
+function setStatus(state,label){st.className="status"+(state?" "+state:"");if(label)sl.textContent=label}
+
+function cancelSpeech(){forceSilent=true;window.speechSynthesis.cancel();sp.className="s";setStatus("listening","LISTENING");setTimeout(()=>{forceSilent=false},500);ensureListening()}
+
+function connect(){ws=new WebSocket(url)
+ws.onopen=()=>{setStatus("listening","LISTENING");setTimeout(ensureListening,500)}
+ws.onclose=()=>{setStatus("error","RECONNECTING");setTimeout(connect,2000)}
+ws.onmessage=e=>{const d=JSON.parse(e.data)
+if(d.type==="response"){setStatus("","");speak(d.text)}
+else if(d.type==="audio_level"){sp.className="s"+(d.speaking?" on":"")}}}
+
+function speak(text){if(forceSilent||!window.speechSynthesis)return
+window.speechSynthesis.cancel()
+const u=new SpeechSynthesisUtterance(text);u.rate=0.9;u.pitch=0.85;u.volume=1
+const voices=window.speechSynthesis.getVoices()
+const bv=voices.find(v=>v.name.includes("David")||v.name.includes("Mark")||v.name.includes("Microsoft"))
+if(bv)u.voice=bv;u.lang="en-US"
+u.onstart=()=>{setStatus("speaking","SPEAKING");sp.className="s on"}
+u.onend=()=>{if(!forceSilent){setStatus("listening","LISTENING");sp.className="s";setTimeout(ensureListening,300)}}
+u.onerror=()=>{if(!forceSilent){setStatus("listening","LISTENING");sp.className="s";setTimeout(ensureListening,500)}}
+window.speechSynthesis.speak(u)}
+
+function ensureListening(){if(listening)return
+try{if(recognition){try{recognition.abort()}catch(e){}recognition=null}
+const sr=window.SpeechRecognition||window.webkitSpeechRecognition
+if(!sr){setStatus("error","VOICE NOT SUPPORTED");return}
+recognition=new sr();recognition.continuous=true;recognition.interimResults=false;recognition.lang="en-US"
+recognition.onstart=()=>{listening=true;setStatus("listening","LISTENING")}
+recognition.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal){const t=e.results[i][0].transcript.trim();if(t){setStatus("heard","HEARD: "+t.substring(0,30))
+// Check for stop command FIRST - interrupts speech immediately
+if(isStopCommand(t)){cancelSpeech();return}
+// Only send to server if not in forced-silent window
+if(!forceSilent&&ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"message",text:t}))}}}}
+recognition.onend=()=>{listening=false;recognition=null
+// Always restart listening immediately, even mid-speech, so "stop" can be heard
+restartTimer=setTimeout(ensureListening,300)}
+recognition.onerror=e=>{listening=false;recognition=null
+restartTimer=setTimeout(ensureListening,1500)}
+recognition.start()}catch(e){listening=false;recognition=null
+restartTimer=setTimeout(ensureListening,3000)}}
+
+window.addEventListener("load",()=>{window.speechSynthesis.getVoices()})
+connect()
+})()
+</script>
+</body>
+</html>
