@@ -29,7 +29,7 @@ A voice-controlled AI assistant for **Windows** with real-time speech, PC automa
 
 ### Option 1: Windows Installer (Recommended)
 
-1. Download the latest installer from [Releases](https://github.com/YOUR_USERNAME/jarvis/releases)
+1. Download the latest installer from [Releases](https://github.com/meetquackafg-cyber/jarvis/releases)
 2. Run `JARVIS_Setup_v1.0.0.exe`
 3. Follow the installation wizard
 4. Edit the installed `config.json` and add your OpenRouter API key
@@ -39,7 +39,7 @@ A voice-controlled AI assistant for **Windows** with real-time speech, PC automa
 
 ```powershell
 # Clone the repo
-git clone https://github.com/YOUR_USERNAME/jarvis.git
+git clone https://github.com/meetquackafg-cyber/jarvis.git
 cd jarvis
 
 # Install dependencies
